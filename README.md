@@ -1,9 +1,15 @@
 # HardwareOne — OpenClaw integration
 
-**Version 1.7.0**
+**Version 1.7.0** · Firmware catalog: **v0.99.98.4** (`c0384687096f`)
+
+The current catalog covers 959 command names across 53 modules and 307 persisted
+settings. It includes local STT/QuickNote, G2 Terminal, HTTP chat and phone relay,
+C6 companion controls, and signed firmware recovery. The upstream v0.99.98.4 tag
+is a development checkpoint with a known P4 phone-client fault; see the
+[operating reference](references/api-reference.md) for workflow and release limits.
 
 Lets an [OpenClaw](https://github.com/openclaw/openclaw) agent monitor and control a
-[HardwareOne](https://github.com/CadenGithubB/hardwareone-idf) ESP32 device.
+[HardwareOne](https://github.com/CadenGithubB/HardwareOne) ESP32 device.
 
 The OpenClaw agent runs in a sandbox with **no network**, so it can't reach the device
 directly. Instead this ships in two cooperating halves:
@@ -100,15 +106,18 @@ verify the subsystem-specific result.
 ## Keeping the reference in sync with firmware
 
 ```bash
-python3 tools/sync_command_reference.py            # regenerate the catalogs
+python3 tools/sync_command_reference.py --ref v0.99.98.4  # reproduce this release catalog
+python3 tools/sync_command_reference.py            # regenerate from the working tree
 python3 tools/sync_command_reference.py --audit    # report metadata gaps
 python3 tools/sync_command_reference.py --check    # CI: exit 1 if the catalogs are stale
 python3 ../hardwareone-idf/tools/command_registry.py audit  # firmware registry drift
 ```
 
 Point it at your firmware checkout with `--firmware <path>` or `$HW1_FIRMWARE`
-(default `../hardwareone-idf`). The generated header records the clean firmware
-revision, or a content-hashed `+dirty` source snapshot when scanned source files are
+(default `../hardwareone-idf`; the local directory name can stay as-is after the
+upstream rename). Use `--ref <tag-or-commit>` to ignore local firmware edits and
+generate from a committed release without changing that checkout. The generated header
+records the clean firmware revision, or a content-hashed `+dirty` source snapshot when scanned source files are
 uncommitted. See [tools/README.md](tools/README.md).
 
 ## Configuration (`.env`)
@@ -134,7 +143,7 @@ Credentials live only on the host and are never mounted into the sandbox.
 
 ## Credits
 
-- Firmware: [HardwareOne](https://github.com/CadenGithubB/hardwareone-idf) ESP32 platform.
+- Firmware: [HardwareOne](https://github.com/CadenGithubB/HardwareOne) ESP32 platform.
 - Runs as an [OpenClaw](https://github.com/openclaw/openclaw) skill + gateway plugin.
 
 ## License

@@ -20,6 +20,7 @@ Thumbs.db
 
 # Temporary files
 *.tmp
+__pycache__/
 /tmp/*
 
 # Deploy bundle (build artifact — rebuilt from the repo, never committed)

@@ -10,6 +10,20 @@ the exhaustive generated catalogs:
   command or dispatcher form that edits it.
 
 Both generated files identify the exact firmware source revision they came from.
+The current baseline is HardwareOne **v0.99.98.4** (`c0384687096f`, 2026-10-15):
+959 command names across 53 modules and 307 persisted settings. It is an upstream
+development checkpoint; device build gates and live help still determine availability.
+
+Compared with the previous v0.99.7 catalog, this release adds 71 command names and
+removes 11. Update stored recipes that use removed commands:
+
+| Previous command | Current guidance |
+| ---------------- | ---------------- |
+| `healthtrack` | Use `healthlogging` for local capture; `ringcontrol` manages ring collection/low power separately. |
+| `oledrequireauth` | Use the super-admin `displayrequireauth` setting. |
+| `ringverbose` | Discover the specific `debugring*` diagnostic in current help. |
+| `cameraautocapture`, `cameraautocaptureinterval`, `camerasendaftercapture`, `cameratargetdevice` | Timed auto-capture and these automatic-send settings are removed; current camera captures are explicitly requested. |
+| `eiinputsize`, `espnowmeshadaptivettl`, `espnowmeshsave`, `g2pet` | These names are absent. Discover the current capability rather than retaining an old alias. |
 
 ## Command discovery and dispatch
 
@@ -29,7 +43,9 @@ Command lookup has two rules that matter:
 Use this discovery order:
 
 1. Search the generated catalog by capability or noun.
-2. Run `help` to list modules, then `help <module>` for that module's commands.
+2. Run `help` to list modules, then `help <module>` for that module's first page.
+   Read later pages with `help <module> p2`, `p3`, etc.; `help tail` dumps suppressed
+   output. Explicit module/page requests work without relying on help-browser state.
 3. If a call returns `Usage:`, follow that exact syntax.
 4. Use `help all` when a disconnected sensor's module is hidden from ordinary help.
 
@@ -58,7 +74,14 @@ The catalog marks privileged entries as *(admin)* or *(super admin)*. Super-admi
 not another spelling for admin: an ordinary admin is intentionally refused. Current
 super-admin operations include `factoryreset`, certificate generation, SD formatting,
 mesh identity/passphrase changes, BLE secret/auth changes, and serial/display auth
-posture.
+posture, plus mutating signed-OTA operations. Some handlers enforce additional
+transport or subcommand restrictions beyond the registry's top-level privilege flag.
+
+`whoami` reports the identity of the submitting interface. An account requiring a
+password change receives `password_change_required` from web APIs/CLI; only
+`userchangepassword`, `whoami`, and plain `login`/`logout` remain available through
+command interfaces. Have the operator change the device password and update the
+host-side credential file. Reauthenticating repeatedly cannot clear this requirement.
 
 Never work around a privilege error by retrying or by looking for credentials in the
 skill sandbox. Credentials are host-only. Report which privilege the device requires.
@@ -173,7 +196,9 @@ suppression counters.
 The current sensor-log module includes R1 health tracking:
 
 - `healthstatus [json|poll]` — live R1 vitals and tracking state.
-- `healthtrack <on|off|toggle|status|interval [sec]>` — manage health capture.
+- `healthlogging <on|off|toggle|status|interval [sec]>` — manage local health capture
+  (replaces the removed `healthtrack` command). This is independent of the ring's
+  health-collection privacy setting.
 - `healthlogmerge` — byte-concatenate logs in the stated order; it does not sort rows
   or reconcile headers/formats.
 - `gpstrackmerge` — stitch GPS tracks in caller-supplied order.
@@ -183,6 +208,13 @@ The current sensor-log module includes R1 health tracking:
 Changing `capturecrypt` mode applies at the next session/day rollover; a single file
 is not mixed-mode. Raw downloads and ESP-NOW file transfers preserve sealed bytes,
 while authorized viewers can decrypt. Treat exported plaintext as sensitive.
+
+`ringcontrol <collection|lowpower> <preserve|on|off>` is admin-only and persists a
+desired ring state, applied asynchronously. Check `healthstatus json` for desired
+and observed values: health collection has no proven GET and can remain Unknown or
+ACKed-unverified. Do not report an acknowledged SET as verified collection state.
+On ring firmware 2.2.9, local logging is passive/on-demand and records admitted
+refreshes; the legacy logging interval does not trigger timed POINT queries.
 
 ### Even G2 glasses and R1 ring
 
@@ -194,6 +226,81 @@ surface.
 
 Connection commands such as `openg2` and `ringconnect` initiate work. Confirm the
 result from status rather than assuming the first `OK` means the link is ready.
+
+Use `g2control` for persisted HeadUp/native-notification policy (`preserve` is the
+default). `g2nativeconfig` writes are restricted to exact glasses firmware 2.2.6.10;
+other native apps have their own firmware profiles. Check status and live help
+before assuming a native operation supports the connected glasses firmware.
+
+### Local speech-to-text and private notes
+
+These are separate workflows with session-owned text, available only in builds
+with the matching feature gates:
+
+- `stt record [1..20 seconds]` starts bounded local dictation; `stt start` starts
+  continuous dictation. Stop SR and the microphone sensor first as firmware help
+  directs. Keep the returned ID, poll `stt status <id>`, then retrieve
+  `stt result <id>` from the same authenticated session. Use ID-specific stop/cancel
+  and the documented next/ack cursor forms for continuous results.
+- `transcription start` uses the transcription interface's own status/next/ack
+  workflow. Do not substitute STT IDs or acknowledgement fields. `transcripts`
+  browses saved transcripts; `sttsavetranscripts` changes apply to the next session.
+- `note` manages private QuickNotes under `/stt/u<id>/notes/`. Web/lens/display
+  recording uses the caller's owner context; other consoles require
+  `note start glasses` and a paired wearer. Track the returned ID for stop/cancel.
+  Status omits note text; list and read the authorized note to retrieve it.
+
+Recording and recognition produce text for review. They do not authorize sending
+that text to a host or running it as a command. Cookie-session replacement can
+invalidate access to an active session's private results; report that failure
+instead of recording again automatically.
+
+### HTTP chat, G2 Terminal, and phone relay
+
+The optional HTTP chat source is configured with `llmhttpenabled`, `llmhttpurl`,
+`llmhttpmodel`, `llmhttptoken`, `llmhttpca`, and the bench-only
+`llmhttpplaintext`. These configure the device's outbound chat connection; the four
+OpenClaw HardwareOne tools still use the host wrapper's direct HTTP/S or mesh path.
+Provision tokens host-side without exposing them in agent conversation. HTTPS
+verification and the device-specific relay credential belong to that setup.
+
+`g2terminal open|status|close` runs native Terminal voice/chat on supported glasses
+firmware (the catalog names 2.3.2.14), including host sessions and recent history.
+The current host, relay, and launcher are maintained in the separate
+[HardwareOne G2 Terminal Bridge](https://github.com/CadenGithubB/HardwareOne_G2_Terminal_Bridge)
+repository; firmware's legacy host snapshot is not the current installation source.
+Use the on-device review/submission and offered question/approval controls.
+`g2conversate` alone is a microphone keepalive test with no STT or saved file.
+
+`blemode phone-client` and `phonepipe` add an enrolled Android BLE relay pipe on
+supported P4 builds. Numeric comparison requires an actual enrollment interaction;
+phone-pipe connectivity does not make a device a direct gateway target. This release
+tries Wi-Fi before the phone for HTTP chat/Terminal and falls back only before any
+request byte is sent. Do not replay a submitted prompt after a transport failure.
+The v0.99.98.4 checkpoint is not hardware-qualified and documents a P4 phone-client
+fault: USB serial becomes unresponsive after HTTP startup, followed by a watchdog
+reset roughly ten minutes later. Do not treat that profile as a validated upgrade.
+
+### Companion, host, and firmware recovery
+
+On P4 companion builds, `c6status [json]` reports the radio bridge, heartbeat,
+recovery, and BLE link limit. `c6hold on` stops Wi-Fi, Bluetooth, and ESP-NOW, so it
+can cut off the gateway's own connection. `c6update` uses a validated local companion
+image, and `c6confirm` confirms the running image. Reporting a BLE link limit does
+not imply shared P4 connection admission is implemented in this release.
+
+`cm5 status`, `cm5 capabilities`, and `cm5 linkhealth` inspect an authenticated UART
+host link. Host power/fan work uses request/ACK/report state; acceptance is not
+proof that a reboot, power transition, or fan setting completed. `liveaudio` is a
+diagnostic UART lease/shadow transport and does not enable production streaming STT.
+
+Start signed firmware recovery with `otastatus json`. Mutating OTA commands require
+super-admin and the opt-in 16 MB OTA partition layout, and are forbidden from
+automations. `otapin` and `otaresetjournal` are physical-serial-only; `otawrite`
+requires encrypted Bluetooth. The gateway cannot substitute for those transports.
+For a provisioned device, follow the firmware's staged candidate/manifest validation
+and explicit-confirm workflow; verify the durable result before acknowledging its
+exact sequence. A compiled `ota` module alone does not prove the layout supports it.
 
 ### On-device LLM
 
@@ -264,5 +371,6 @@ image cap. Mesh-only peers cannot serve a camera image over HTTP/S.
 | `Super-admin access required` | Stop and report the stronger requirement; ordinary admin is insufficient. |
 | Authentication failure / HTTP 401 | Do not retry repeatedly; failed logins can trigger lockout. Ask the operator to correct host-side credentials. |
 | HTTP 403 | Read the returned body for admin vs super-admin detail; do not search the sandbox for credentials. |
+| `password_change_required` | Have the operator change the device account password and update host-side credentials. Repeated login does not resolve it. |
 | Exit 0 / `OK` but no requested data | Determine whether the command is async or was only a setter/list operation. Never invent output. |
 | Timeout on a documented slow operation | Inspect its status/result before starting it again. |

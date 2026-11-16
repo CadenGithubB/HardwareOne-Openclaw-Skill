@@ -1,6 +1,6 @@
 ---
 name: hardwareone
-description: Interface with one or more HardwareOne ESP32 devices via dedicated gateway tools. The tools are the only supported way to reach the devices from this sandbox.
+description: The user's HardwareOne ESP32 devices through dedicated gateway tools, the only way to reach them from this sandbox. Use for device health and status, running a HardwareOne CLI command, listing devices, or taking a photo with a device's camera ("is the ESP32 online", "what does the sensor read", "take a picture with the camera"). Not for pictures the user sends in chat, and not for formatting replies on the G2 glasses (terminal-conversation).
 triggers:
   - hardwareone
   - hardware one
@@ -14,7 +14,7 @@ triggers:
 
 # HardwareOne
 
-An ESP32-based IoT device with nearly 900 unique CLI commands across 44 modules (I2C sensors, camera, microphone, ESP-NOW mesh, MQTT, automations, notifications, health capture, G2/R1 wearables, speech recognition, on-device LLM, and more). You reach it through dedicated tools that the OpenClaw gateway runs on your behalf. You do **not** have direct network access — the tools are the *only* supported path to the device. There may be **one or more** devices (see *Multiple devices* below).
+An ESP32 platform, including ESP32-P4 builds. The firmware v0.99.98.4 catalog contains 959 unique CLI commands across 53 modules: sensors, camera, microphone, ESP-NOW mesh, MQTT, automations, notifications, health capture, G2/R1 wearables, local STT, private notes, LLM/HTTP chat, and more. You reach it through dedicated tools that the OpenClaw gateway runs on your behalf. You do **not** have direct network access — the tools are the *only* supported path to the device. There may be **one or more** devices (see *Multiple devices* below).
 
 ## Available tools
 
@@ -63,7 +63,7 @@ If a command gave you a list when you wanted a value, running it again with diff
 When you need a command — or one didn't do what you expected — work in this order:
 
 1. **Search the catalog by keyword.** Map the task to a word and look it up: peer metadata → search `meta` (you'll find `espnowrequestmeta`); a sensor → its name; a setting → its area. The command you need is almost always already there.
-2. **Ask the device.** Run `help` or `help <module>` (e.g. `help espnow`) via `hardwareone_cli` to list that module's commands, and read the `Usage:` line the device prints when a command is called with wrong arguments. Top-level `help` lists **modules** (categories like `battery`, `system`, `power`), not necessarily runnable commands. Lookup is **case-insensitive and longest-prefix**: some capabilities are single words (`batterystatus`, not `battery status`), while registered dispatchers intentionally take subcommands (`automation list`, `power mode`, `sensorlog interval`). Use the exact catalog/help form; never mechanically convert between styles. `help all` includes disconnected sensor modules.
+2. **Ask the device.** Run `help` or `help <module>` (e.g. `help espnow`) via `hardwareone_cli` to list that module's commands, and read the `Usage:` line the device prints when a command is called with wrong arguments. Top-level `help` lists **modules** (categories like `battery`, `system`, `power`), not necessarily runnable commands. Lookup is **case-insensitive and longest-prefix**: some capabilities are single words (`batterystatus`, not `battery status`), while registered dispatchers intentionally take subcommands (`automation list`, `power mode`, `sensorlog interval`). Use the exact catalog/help form; never mechanically convert between styles. `help all` includes disconnected sensor modules. Help is paged: use `help <module> p2` (and later pages) for the rest; `help tail` retrieves suppressed output. Use explicit module/page forms across tool calls.
 3. Then pass the exact command name to `hardwareone_cli`.
 
 **Never web-search** for HardwareOne commands, errors, or behavior — this is a private device with no public documentation, so a web search returns nothing useful and only wastes turns. The catalog and the device's own `help`/`Usage:` output are the only sources of truth. If a command isn't in the catalog, it does not exist — don't invent or guess one.
@@ -137,14 +137,18 @@ When unsure about a bond, read **`bondstatus`** — it's the single source of tr
 - **Daily automation:** `automationadd name=morning type=atTime time=07:00 command=status` (time is device-local; set `tzoffsetminutes` first if needed).
 - **Battery / power:** `batterystatus` (one word — voltage + charge %); `power` for power mode. (`battery` is the help *module*; the command is `batterystatus`, **not** `battery status`. Needs the battery feature `[ON]`.)
 - **Event automation:** `automation add name=lowbatt type=event on=battery_low commands="ledcolor red" enabled=1`; list valid kinds with `events kinds`.
-- **R1 health:** `healthstatus json`; use `healthtrack status` before changing capture. `capturecrypt status` reports at-rest sealing.
+- **R1 health:** `healthstatus json`; use `healthlogging status` before changing capture. `capturecrypt status` reports at-rest sealing.
 - **G2 settings:** `g2glasses show` (admin is required to change glasses settings); `g2health` opens the health lens app.
+- **Local dictation / private notes:** use the session-ID workflows for `stt`, `transcription`, and `note`; read [the operating reference](references/api-reference.md#local-speech-to-text-and-private-notes) before recording or retrieving text.
+- **G2 Terminal / HTTP chat / phone relay:** see [the operating reference](references/api-reference.md#http-chat-g2-terminal-and-phone-relay) for host setup boundaries and release limitations.
+- **Companion / host / firmware recovery:** inspect `c6status`, `cm5 status`, or `otastatus json`; see [the operating reference](references/api-reference.md#companion-host-and-firmware-recovery) before attempting control operations.
 - **Guided LLM:** inspect `llmmenu`, run `llmask ...`, then retrieve asynchronous output with `llmresult json 0` as its help directs.
 
 ## Error recovery
 
 | Response | Action |
 | -------- | ------ |
+| `password_change_required` | The configured account must change its password. Ask the operator to update the device account and host-side credentials; repeated login attempts will not clear it. |
 | `"Unknown command"` | Do NOT guess and do NOT web-search. Search `references/cli-commands.generated.md` by keyword, or run `help <module>` on the device. |
 | `"Error: Not initialized"` / `"Not started"` | Call the matching `open<sensor>` first. |
 | `"Usage: ..."` / `"Detailed usage: ..."` | The device is showing you the correct syntax — read it and retry with the right arguments. |

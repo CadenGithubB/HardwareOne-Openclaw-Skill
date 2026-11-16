@@ -18,6 +18,39 @@ Notable changes to the HardwareOne OpenClaw skill. Versioning follows
 ### Added
 - Focused fake-transport tests for scheme pinning, HTTP opt-in, downgrade resistance,
   pre-login endpoint recognition, and curl isolation.
+- Firmware v0.99.98.4 coverage for local STT, transcription and private QuickNotes,
+  HTTP chat, native G2 Terminal, Android phone pipe, C6 companion, CM5/UART,
+  diagnostic live audio, matrix control, and signed OTA recovery.
+- `sync_command_reference.py --ref <tag-or-commit>` generates/checks an exact release
+  without including uncommitted firmware changes or modifying the source checkout.
+- Generator regressions for current/legacy privilege layouts, test-fixture exclusion,
+  release isolation, invalid refs, and source hashing.
+
+### Changed
+- Regenerated catalogs from the published v0.99.98.4 tag (`c0384687096f`): 959 unique
+  commands/registry entries across 53 modules, and 307 settings (292 command-linked).
+- Updated health guidance from removed `healthtrack` to `healthlogging`, separating
+  local capture from the ring's desired/observed privacy and low-power controls.
+- Documented paged help, forced-password-change recovery, session-owned speech results,
+  separate G2 Terminal Bridge host setup, and transport restrictions on OTA controls.
+- Updated firmware repository links to `CadenGithubB/HardwareOne`; the existing
+  `../hardwareone-idf` local-path default remains supported.
+
+### Fixed
+- Parse the current six-field command entries' super-admin flag as well as older
+  entries containing voice metadata, preserving the correct privilege labels.
+- Exclude firmware host-test fixtures from command/settings collection and source
+  hashing so invented test settings do not enter the published catalog.
+
+### Firmware limitations
+- v0.99.98.4 is an upstream development checkpoint, not a hardware-qualified release;
+  it documents a P4 phone-client serial stall followed by a watchdog reset.
+- The metadata audit reports 15 settings without a distinct registered editor command
+  (including device-managed/read-only state). It also flags camera image retention
+  (help 0–1200 versus stored range 0–1000), the existing ESP-NOW channel discrepancy,
+  and a matrix-address range false positive caused by hexadecimal help text.
+  These are firmware-owned metadata; symbolic build-dependent defaults/ranges remain
+  expressions in the generated settings reference.
 
 ## [1.7.0] — 2026-08-03
 

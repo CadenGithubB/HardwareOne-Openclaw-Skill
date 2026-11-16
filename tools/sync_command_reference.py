@@ -6,7 +6,7 @@ the firmware source of truth.
 Every CLI command in the firmware is a `CommandEntry`:
 
     { "name", "help", requiresAdmin /*bool*/, handler, "usage"/*opt*/,
-      ...voice, requiresSuperAdmin /*bool, optional*/ }
+      requiresSuperAdmin /*bool, optional*/ }
 
 grouped into per-module arrays aggregated, in order and wrapped in their `#if`
 guards, by `gCommandModules[]` (System_Utils.cpp).
@@ -29,7 +29,7 @@ Re-run whenever the firmware changes; nothing here is hand-maintained.
 
 Usage:
     tools/sync_command_reference.py [--firmware PATH] [--output PATH]
-        [--settings-output PATH] [--json PATH] [--check] [--quiet]
+        [--ref TAG_OR_COMMIT] [--settings-output PATH] [--json PATH] [--check] [--quiet]
 
 Exit codes: 0 ok / 1 --check stale / 2 parse or IO error
 """
@@ -37,12 +37,16 @@ Exit codes: 0 ok / 1 --check stale / 2 parse or IO error
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
+import io
 import json
 import os
 import re
 import subprocess
 import sys
+import tarfile
+import tempfile
 from pathlib import Path
 
 SKILL_ROOT = Path(__file__).resolve().parent.parent
@@ -211,11 +215,10 @@ def _parse_command(body):
         "name": name,
         "help": (_as_str(f[1]) if len(f) > 1 else "") or "",
         "admin": len(f) > 2 and f[2].strip() == "true",
-        # CommandEntry has two constructor shapes. In both, super-admin is a
-        # trailing, defaulted bool: field 8 for two-level voice metadata or
-        # field 9 for three-level metadata. Existing voice fields are strings
-        # or nullptr, so a trailing literal true is unambiguous.
-        "superadmin": len(f) >= 8 and f[-1].strip() == "true",
+        # Current entries use field 6; older firmware placed this trailing
+        # bool after voice metadata (fields 8/9). Voice fields are strings or
+        # nullptr, so a trailing literal true is unambiguous in either layout.
+        "superadmin": len(f) >= 6 and f[-1].strip() == "true",
         "usage": _as_str(f[4]) if len(f) > 4 else None,
     }
 
@@ -338,14 +341,9 @@ def _setting_annotation(s):
 
 # ── firmware collection ──────────────────────────────────────────────────────
 def collect(firmware: Path):
-    roots = [firmware / "components" / "hardwareone", firmware / "main"]
-    files = sorted(
-        p for root in roots if root.is_dir()
-        for p in root.rglob("*")
-        if p.suffix in SRC_SUFFIXES and p.name not in STUB_SOURCE_NAMES
-    )
+    files = _source_files(firmware)
     if not files:
-        raise SystemExit(f"error: no firmware sources under {roots[0]} — check --firmware")
+        raise SystemExit(f"error: no firmware sources under {firmware} — check --firmware")
 
     cmd_arrays: dict[str, list] = {}
     settings: list = []
@@ -544,7 +542,39 @@ def _source_files(firmware: Path):
         p for root in roots if root.is_dir()
         for p in root.rglob("*")
         if p.suffix in SRC_SUFFIXES and p.name not in STUB_SOURCE_NAMES
+        and not {"test", "tests"}.intersection(p.relative_to(root).parts)
     )
+
+
+@contextlib.contextmanager
+def firmware_snapshot(firmware: Path, ref: str | None):
+    """Read a committed release without touching the firmware working tree."""
+    if ref is None:
+        yield firmware, firmware_revision(firmware)
+        return
+    try:
+        commit = subprocess.run(
+            ["git", "-C", str(firmware), "rev-parse", "--verify", "--end-of-options",
+             f"{ref}^{{commit}}"], check=True, capture_output=True, text=True,
+        ).stdout.strip()
+        archive = subprocess.run(
+            ["git", "-C", str(firmware), "archive", commit,
+             "components/hardwareone", "main"], check=True, capture_output=True,
+        ).stdout
+        with tempfile.TemporaryDirectory(prefix="hw1-catalog-") as tmp:
+            root = Path(tmp).resolve()
+            with tarfile.open(fileobj=io.BytesIO(archive)) as source:
+                for member in source:
+                    # Copy regular files only, never symlinks or escaping paths.
+                    path = root / member.name
+                    if not member.isfile() or not path.resolve().is_relative_to(root):
+                        continue
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    with source.extractfile(member) as stream:
+                        path.write_bytes(stream.read())
+            yield root, commit[:12]
+    except subprocess.CalledProcessError as exc:
+        raise SystemExit(f"error: cannot read firmware ref {ref!r}: {exc.stderr.decode() if isinstance(exc.stderr, bytes) else exc.stderr}") from exc
 
 
 def _source_digest(firmware: Path) -> str:
@@ -775,6 +805,7 @@ def main(argv=None):
     default_fw = os.environ.get("HW1_FIRMWARE") or str((SKILL_ROOT / ".." / "hardwareone-idf").resolve())
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--firmware", default=default_fw)
+    ap.add_argument("--ref", help="read a Git tag/commit instead of the firmware working tree")
     ap.add_argument("--output", default=str(SKILL_ROOT / "references" / "cli-commands.generated.md"))
     ap.add_argument("--settings-output", default=str(SKILL_ROOT / "references" / "settings.generated.md"))
     ap.add_argument("--json", default=None, help="also write a combined machine-readable catalog")
@@ -789,8 +820,8 @@ def main(argv=None):
         print(f"error: firmware path not found: {firmware}", file=sys.stderr)
         return 2
 
-    modules, settings, warnings, stats = collect(firmware)
-    commit = firmware_revision(firmware)
+    with firmware_snapshot(firmware, args.ref) as (source, commit):
+        modules, settings, warnings, stats = collect(source)
 
     if args.audit:
         print(render_audit(modules, settings, commit))
